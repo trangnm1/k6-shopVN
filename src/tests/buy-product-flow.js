@@ -1,0 +1,1 @@
+import { check, fail, group, sleep } from 'k6';
