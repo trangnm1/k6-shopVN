@@ -2,6 +2,8 @@
 
 > Hướng dẫn dựng hệ thống giám sát cho project k6, **đã chạy thử và kiểm chứng** trên macOS với Docker Desktop.
 > Cập nhật lần cuối: 2026-12-06
+>
+> **Máy mới clone repo về?** Cấu hình đã có sẵn, chỉ cần làm theo [mục 11](#11-chạy-trên-một-máy-khác).
 
 ## Mục lục
 
@@ -16,6 +18,7 @@
 8. [Tự tạo biểu đồ bằng PromQL](#8-tự-tạo-biểu-đồ-bằng-promql)
 9. [Lệnh Docker thường dùng](#9-lệnh-docker-thường-dùng)
 10. [Xử lý sự cố](#10-xử-lý-sự-cố)
+11. [Chạy trên một máy khác](#11-chạy-trên-một-máy-khác)
 
 ---
 
@@ -473,4 +476,112 @@ Một số dòng `level=error` trong log Grafana **không ảnh hưởng** và c
 ✅ Datasource health                          → Successfully queried the Prometheus API.
 ✅ ./scripts/run.sh ...                       → có dòng "output: Prometheus remote write"
 ✅ Dashboards → k6 → k6 Prometheus → testid   → có biểu đồ
+```
+
+---
+
+## 11. Chạy trên một máy khác
+
+Mọi cấu hình đã nằm sẵn trong repo: `docker-compose.yml`, provisioning, dashboard JSON (đã thay `${DS_PROMETHEUS}`) và `run.sh` (đã có quyền chạy). Vì vậy, ở máy mới bạn **không phải làm lại các mục 2–6**. Chỉ cần làm các bước dưới đây.
+
+### 11.1. Cài phần mềm (một lần)
+
+| Phần mềm | macOS | Windows | Kiểm tra |
+|---|---|---|---|
+| Git | Có sẵn | git-scm.com (kèm **Git Bash**) | `git --version` |
+| k6 | `brew install k6` | `winget install k6 --source winget` | `k6 version` |
+| Docker Desktop | docker.com, cài xong **mở ứng dụng lên** | docker.com | `docker info --format '{{.ServerVersion}}'` |
+
+> Trên Windows, chạy các lệnh bên dưới trong **Git Bash** hoặc **WSL**, vì `run.sh` là script bash.
+
+### 11.2. Lấy code về
+
+```bash
+git clone git@github.com:trangnm1/k6-shopVN.git
+```
+
+```bash
+cd k6-shopVN
+```
+
+Địa chỉ trên dùng SSH, nên máy mới cần có SSH key đã thêm vào GitHub. Nếu chưa có, dùng HTTPS: `https://github.com/trangnm1/k6-shopVN.git`.
+
+### 11.3. Tạo file `.env`
+
+`.env` không được đẩy lên git, nên phải tạo lại từ file mẫu:
+
+```bash
+cp .env.example .env
+```
+
+Nếu backend ShopVN **không chạy trên chính máy đó**, thêm vào cuối `.env` địa chỉ của backend:
+
+```bash
+BASE_URL="http://<IP-máy-chạy-backend>:8086"
+```
+
+`src/config/env.js` đã hỗ trợ sẵn `BASE_URL`. Vì `run.sh` nạp `.env` thành biến môi trường, k6 sẽ tự đọc được giá trị này.
+
+### 11.4. Bật Prometheus và Grafana
+
+```bash
+docker compose up -d
+```
+
+Lần đầu chạy, Docker sẽ tải hai image `prom/prometheus:v3.0.1` và `grafana/grafana:11.3.0`, mất vài phút.
+
+```bash
+docker compose ps
+```
+
+```bash
+curl -s http://localhost:3001/api/health
+```
+
+✅ Hai container đều `Up`, và kết quả health có `"database": "ok"`, `"version": "11.3.0"`.
+
+### 11.5. Kiểm tra backend và tài khoản test
+
+Thay `localhost:8086` bằng `BASE_URL` nếu bạn đã đặt ở mục 11.3:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8086/api/products
+```
+
+| Kết quả | Ý nghĩa |
+|---|---|
+| `200` hoặc `401` | Backend đang chạy |
+| `000` | Backend chưa chạy, hoặc sai địa chỉ |
+
+> ⚠️ Tài khoản trong `src/data/users.json` **phải tồn tại trong database** của backend mà máy mới gọi tới. Nếu không, `setup()` đăng nhập thất bại và test dừng ngay. Khi đó, tạo tài khoản đó trên backend, hoặc sửa `users.json` theo một tài khoản có sẵn.
+
+### 11.6. Chạy test và xem dashboard
+
+```bash
+./scripts/run.sh src/tests/profile.test.js smoke
+```
+
+✅ Output có dòng `output: Prometheus remote write (...)`.
+
+Sau đó mở http://localhost:3001 → **Dashboards → k6 → k6 Prometheus** → chọn `testid` mà `run.sh` in ra.
+
+### 11.7. Lưu ý
+
+| Tình huống | Cách xử lý |
+|---|---|
+| Máy mới còn trống cổng 3000 | Vẫn nên dùng 3001, để mọi máy giống nhau và tài liệu luôn đúng |
+| Cổng 3001 hoặc 9090 bị chiếm | Xem chương trình đang dùng cổng bằng `lsof -nP -iTCP:3001 -sTCP:LISTEN`, rồi đổi cổng bên trái trong `docker-compose.yml` |
+| Muốn thấy dữ liệu test cũ từ máy kia | **Không mang sang được.** Dữ liệu Prometheus nằm trong Docker volume riêng của từng máy, nên máy mới bắt đầu với dashboard trống |
+| Muốn cả team xem **chung một** dashboard | Chỉ một máy hoặc server chạy `docker compose`. Các máy khác đặt `K6_PROMETHEUS_RW_SERVER_URL=http://<IP-máy-đó>:9090/api/v1/write` trong `.env`. Nhớ tắt quyền Admin ẩn danh của Grafana (xem mục 4.2) |
+| Lấy code mới về | `git pull`, sau đó chạy `docker compose restart grafana` nếu có thay đổi trong `infra/` |
+| Repo để **public** | `src/data/users.json` chứa tài khoản test, ai cũng đọc được. Nên đặt repo private nếu tài khoản đó dùng ở môi trường dùng chung |
+
+### 11.8. Tóm tắt lệnh
+
+```bash
+git clone git@github.com:trangnm1/k6-shopVN.git && cd k6-shopVN && cp .env.example .env && docker compose up -d
+```
+
+```bash
+./scripts/run.sh src/tests/profile.test.js smoke
 ```
