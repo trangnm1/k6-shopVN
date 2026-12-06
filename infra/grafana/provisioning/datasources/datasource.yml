@@ -1,0 +1,9 @@
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus              # ID cố định, dashboard sẽ tham chiếu tới ID này
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090  # tên SERVICE trong docker-compose, không phải localhost
+    isDefault: true
+    editable: false

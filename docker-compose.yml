@@ -1,0 +1,38 @@
+services:
+
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    container_name: k6-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-remote-write-receiver   # BẮT BUỘC: cho phép k6 đẩy metrics vào
+      - --storage.tsdb.retention.time=30d    # giữ dữ liệu 30 ngày
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+
+
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: k6-grafana
+    ports:
+      - "3001:3000"   # 3000 đã bị Grafana Homebrew chiếm
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"      # vào không cần đăng nhập
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin      # ⚠️ chỉ dùng cho máy local!
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  prometheus-data:
+  grafana-data:          # ← thêm volume này
